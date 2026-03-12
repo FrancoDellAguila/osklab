@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>El Laboratorio de OSK</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
+</head>
+<body class="landing-body">
+
+  <div class="bg-noise"></div>
+  <div class="bg-vignette"></div>
+
+  <div class="landing-container">
+    <header class="landing-header">
+      <div class="flask-icon">⚗️</div>
+      <h1 class="title-main">EL LABORATORIO</h1>
+      <h2 class="title-sub">DE <span class="title-osk">OSK</span></h2>
+      <p class="tagline">Un juego de deducción social. Mentiras, traiciones y sombras.</p>
+    </header>
+
+    <div class="menu-card">
+      <div class="menu-tabs">
+        <button class="tab-btn active" data-tab="create">Crear Partida</button>
+        <button class="tab-btn" data-tab="join">Unirse</button>
+      </div>
+
+      <!-- CREATE ROOM -->
+      <div class="tab-panel active" id="tab-create">
+        <p class="panel-desc">Serás el <strong>Moderador</strong> y administrador de la partida.</p>
+        <div class="form-group">
+          <label>Tu nombre</label>
+          <input type="text" id="create-name" placeholder="Ej: El Testigo" maxlength="20" autocomplete="off">
+        </div>
+        <button class="btn-primary" id="btn-create">
+          <span class="btn-icon">🧪</span> Crear Laboratorio
+        </button>
+        <div id="create-error" class="error-msg"></div>
+      </div>
+
+      <!-- JOIN ROOM -->
+      <div class="tab-panel" id="tab-join">
+        <p class="panel-desc">Ingresa con el código de sala.</p>
+        <div class="form-group">
+          <label>Tu nombre</label>
+          <input type="text" id="join-name" placeholder="Ej: La Sombra" maxlength="20" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label>Código de sala</label>
+          <input type="text" id="join-code" placeholder="XXXXX" maxlength="5" autocomplete="off" class="code-input">
+        </div>
+        <button class="btn-primary" id="btn-join">
+          <span class="btn-icon">🔬</span> Entrar al Laboratorio
+        </button>
+        <div id="join-error" class="error-msg"></div>
+      </div>
+    </div>
+
+    <div class="lore-block">
+      <p>
+        "En lo profundo de la ciudad, un laboratorio secreto se ha convertido en un reino de sombras y locura.
+        El <em>Carmesí</em> ha cruzado los límites de la razón..."
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // ── TABS ────────────────────────────────────────────────────────
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn, .tab-panel').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // ── CREATE ──────────────────────────────────────────────────────
+    document.getElementById('btn-create').addEventListener('click', async () => {
+      const name = document.getElementById('create-name').value.trim();
+      if (!name) { showError('create-error', 'Ingresa tu nombre.'); return; }
+
+      const res = await fetch('/api/create', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name})
+      });
+      const data = await res.json();
+      if (data.error) { showError('create-error', data.error); return; }
+
+      sessionStorage.setItem('player_id', data.player_id);
+      sessionStorage.setItem('room_code', data.code);
+      sessionStorage.setItem('player_name', name);
+      window.location.href = '/lobby';
+    });
+
+    // ── JOIN ────────────────────────────────────────────────────────
+    document.getElementById('btn-join').addEventListener('click', async () => {
+      const name = document.getElementById('join-name').value.trim();
+      const code = document.getElementById('join-code').value.trim().toUpperCase();
+      if (!name) { showError('join-error', 'Ingresa tu nombre.'); return; }
+      if (!code || code.length !== 5) { showError('join-error', 'Código de 5 letras requerido.'); return; }
+
+      const res = await fetch('/api/join', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name, code})
+      });
+      const data = await res.json();
+      if (data.error) { showError('join-error', data.error); return; }
+
+      sessionStorage.setItem('player_id', data.player_id);
+      sessionStorage.setItem('room_code', data.code);
+      sessionStorage.setItem('player_name', name);
+      window.location.href = '/lobby';
+    });
+
+    // Auto-uppercase code input
+    document.getElementById('join-code').addEventListener('input', e => {
+      e.target.value = e.target.value.toUpperCase();
+    });
+
+    function showError(id, msg) {
+      const el = document.getElementById(id);
+      el.textContent = msg;
+      el.style.opacity = '1';
+      setTimeout(() => el.style.opacity = '0', 3000);
+    }
+
+    // Enter key support
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        const active = document.querySelector('.tab-panel.active');
+        active.querySelector('button').click();
+      }
+    });
+  </script>
+</body>
+</html>

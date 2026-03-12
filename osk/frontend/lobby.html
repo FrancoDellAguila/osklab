@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lobby – El Laboratorio de OSK</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
+</head>
+<body class="lobby-body">
+
+  <div class="bg-noise"></div>
+  <div class="bg-vignette"></div>
+
+  <div class="lobby-container">
+    <header class="lobby-header">
+      <a href="/" class="back-link">← Salir</a>
+      <h1>El Laboratorio de OSK</h1>
+      <div class="room-code-display">
+        Código de sala: <span id="room-code-display" class="code-badge">-----</span>
+        <button class="copy-btn" id="btn-copy" title="Copiar código">📋</button>
+      </div>
+    </header>
+
+    <div class="lobby-main">
+      <!-- Player list -->
+      <div class="players-panel">
+        <h2>Jugadores en el laboratorio</h2>
+        <div class="player-count-bar">
+          <span id="count-text">0 / 18 jugadores</span>
+          <div class="count-progress">
+            <div id="count-bar" class="count-bar-fill" style="width:0%"></div>
+          </div>
+          <span class="count-min">Mínimo: 6</span>
+        </div>
+        <ul class="player-list" id="player-list">
+          <!-- populated by JS -->
+        </ul>
+      </div>
+
+      <!-- Info panel -->
+      <div class="info-panel">
+        <div class="roles-preview">
+          <h3>Facciones</h3>
+          <div class="faction evil">
+            <span class="faction-icon">💀</span>
+            <div>
+              <strong>Malos</strong>
+              <p>El Carmesí y sus esbirros. Ganan si igualan o superan a los buenos.</p>
+            </div>
+          </div>
+          <div class="faction good">
+            <span class="faction-icon">⚗️</span>
+            <div>
+              <strong>Buenos</strong>
+              <p>Civiles, personal infiltrado y súper humanos. Ganan eliminando al Carmesí.</p>
+            </div>
+          </div>
+          <div class="faction zombie">
+            <span class="faction-icon">🧟</span>
+            <div>
+              <strong>Zombies</strong>
+              <p>Los caídos pueden opinar y conservan 1 voto en toda la partida.</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="admin-controls" class="admin-controls" style="display:none">
+          <h3>Panel del Administrador</h3>
+          <p id="start-hint" class="hint-text">Esperando jugadores... (mínimo 10)</p>
+          <button class="btn-primary btn-start" id="btn-start" disabled>
+            🧬 Iniciar Experimento
+          </button>
+        </div>
+
+        <div id="waiting-msg" class="waiting-msg">
+          <div class="pulse-dot"></div>
+          Esperando que el administrador inicie la partida...
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const playerId = sessionStorage.getItem('player_id');
+    const roomCode = sessionStorage.getItem('room_code');
+    const playerName = sessionStorage.getItem('player_name');
+
+    if (!playerId || !roomCode) {
+      window.location.href = '/';
+    }
+
+    document.getElementById('room-code-display').textContent = roomCode;
+
+    // Copy code
+    document.getElementById('btn-copy').addEventListener('click', () => {
+      navigator.clipboard.writeText(roomCode).then(() => {
+        document.getElementById('btn-copy').textContent = '✅';
+        setTimeout(() => document.getElementById('btn-copy').textContent = '📋', 2000);
+      });
+    });
+
+    // ── WEBSOCKET ───────────────────────────────────────────────────
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/ws/${roomCode}/${playerId}`);
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      console.log('[WS]', msg.type, msg);
+
+      if (msg.type === 'lobby_state') {
+        updateLobby(msg);
+      } else if (msg.type === 'game_started') {
+        // Game started – redirect to game page
+        window.location.href = '/game';
+      } else if (msg.type === 'error') {
+        alert('Error: ' + msg.error);
+      }
+    };
+
+    ws.onclose = () => {
+      console.log('WebSocket disconnected');
+    };
+
+    function updateLobby(state) {
+      const list = document.getElementById('player-list');
+      list.innerHTML = state.players.map(p => `
+        <li class="player-item ${p.id === playerId ? 'me' : ''}">
+          <span class="player-dot"></span>
+          ${p.name}
+          ${p.is_admin ? '<span class="admin-badge">MOD</span>' : ''}
+          ${p.id === playerId ? '<span class="you-badge">TÚ</span>' : ''}
+        </li>
+      `).join('');
+
+      const count = state.player_count;
+      document.getElementById('count-text').textContent = `${count} / 18 jugadores`;
+      document.getElementById('count-bar').style.width = `${(count / 18) * 100}%`;
+
+      // Check if we're admin
+      const me = state.players.find(p => p.id === playerId);
+      if (me && me.is_admin) {
+        document.getElementById('admin-controls').style.display = 'block';
+        document.getElementById('waiting-msg').style.display = 'none';
+
+        const btnStart = document.getElementById('btn-start');
+        const hint = document.getElementById('start-hint');
+        if (state.can_start) {
+          btnStart.disabled = false;
+          hint.textContent = `¡Listo! ${count} jugadores conectados.`;
+        } else {
+          btnStart.disabled = true;
+          hint.textContent = `Esperando jugadores... (${count}/10 mínimo)`;
+        }
+      }
+    }
+
+    // ── START GAME (admin only) ─────────────────────────────────────
+    document.getElementById('btn-start').addEventListener('click', () => {
+      ws.send(JSON.stringify({ type: 'start_game' }));
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Partida – El Laboratorio de OSK</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
+</head>
+<body class="game-body" id="game-body">
+
+  <div class="bg-noise"></div>
+
+  <!-- TOP BAR -->
+  <header class="game-header">
+    <div class="game-title">⚗️ Laboratorio OSK</div>
+    <div id="phase-badge" class="phase-badge phase-night">🌑 Noche 1</div>
+    <div id="player-count-badge" class="player-count-badge">👤 0 vivos</div>
+  </header>
+
+  <div class="game-layout">
+
+    <!-- LEFT: Players + Role Card -->
+    <aside class="left-panel">
+
+      <!-- Role Card -->
+      <div class="role-card" id="role-card">
+        <div class="role-card-header">
+          <span class="role-card-label">TU ROL SECRETO</span>
+        </div>
+        <div class="role-name" id="rc-name">...</div>
+        <div id="rc-team" class="role-team-badge"></div>
+        <div class="role-description" id="rc-desc">Cargando...</div>
+        <div class="role-ability" id="rc-ability"></div>
+        <div id="rc-ability-uses" class="ability-uses"></div>
+        <div id="rc-teammates" class="evil-teammates"></div>
+      </div>
+
+      <!-- Players List -->
+      <div class="players-sidebar">
+        <h3>Jugadores <span id="alive-count" class="alive-count"></span></h3>
+        <ul id="players-list" class="game-players-list">
+          <!-- populated by JS -->
+        </ul>
+      </div>
+    </aside>
+
+    <!-- CENTER: Chat + Events -->
+    <main class="center-panel">
+
+      <!-- Event Log (narrator) -->
+      <div class="event-log" id="event-log">
+        <div class="event-log-title">📜 Fragmentos de Memoria</div>
+        <!-- events added dynamically -->
+      </div>
+
+      <!-- Chat area -->
+      <div class="chat-area" id="chat-area">
+        <div class="chat-tabs">
+          <button class="chat-tab active" data-channel="public">💬 Público</button>
+          <button class="chat-tab villain-tab" id="villain-chat-tab" data-channel="villain" style="display:none">🩸 Villanos</button>
+        </div>
+        <div class="chat-messages" id="chat-messages"></div>
+        <div class="chat-villain-messages hidden" id="villain-messages"></div>
+        <div class="chat-input-row" id="chat-input-row">
+          <input type="text" id="chat-input" placeholder="Escribe algo..." maxlength="300" autocomplete="off">
+          <button id="btn-send" class="btn-send">➤</button>
+        </div>
+        <div id="silenced-notice" class="silenced-notice hidden">🔇 Estás silenciado. No puedes hablar ni votar esta ronda.</div>
+      </div>
+
+    </main>
+
+    <!-- RIGHT: Actions Panel -->
+    <aside class="right-panel">
+
+      <!-- Phase Info -->
+      <div class="phase-panel" id="phase-panel">
+        <h3 id="phase-title">Noche</h3>
+        <p id="phase-desc">El laboratorio duerme. Actúan las sombras.</p>
+      </div>
+
+      <!-- Admin Controls -->
+      <div class="admin-panel" id="admin-panel" style="display:none">
+        <h3>⚙️ Control del Moderador</h3>
+        <button class="btn-action" id="btn-end-night" style="display:none">🌅 Terminar Noche</button>
+        <button class="btn-action" id="btn-start-voting" style="display:none">🗳️ Abrir Votación</button>
+        <button class="btn-action" id="btn-finalize-vote" style="display:none">⚖️ Cerrar Votación</button>
+        <button class="btn-action btn-warn" id="btn-repeat-vote" style="display:none">🔁 Repetir Voto (Empate)</button>
+      </div>
+
+      <!-- Night Actions -->
+      <div class="action-panel" id="night-actions" style="display:none">
+        <h3>🌑 Acción Nocturna</h3>
+        <div id="night-action-ui">
+          <!-- Generated dynamically based on role -->
+        </div>
+      </div>
+
+      <!-- Voting Panel -->
+      <div class="action-panel" id="voting-panel" style="display:none">
+        <h3>🗳️ Votación</h3>
+        <p class="vote-hint">Elige a quién eliminar:</p>
+        <div id="vote-options" class="vote-options">
+          <!-- generated dynamically -->
+        </div>
+        <div id="vote-summary" class="vote-summary"></div>
+      </div>
+
+      <!-- Special Day Abilities -->
+      <div class="action-panel" id="day-abilities" style="display:none">
+        <h3>⚡ Habilidades</h3>
+        <div id="day-ability-ui"></div>
+      </div>
+
+    </aside>
+  </div>
+
+  <!-- OVERLAY: Game Over -->
+  <div class="overlay" id="gameover-overlay" style="display:none">
+    <div class="gameover-card">
+      <div class="gameover-icon" id="go-icon">💀</div>
+      <h1 id="go-title">FIN DE LA PARTIDA</h1>
+      <p id="go-message"></p>
+      <button class="btn-primary" onclick="window.location.href='/'">Volver al inicio</button>
+    </div>
+  </div>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════
+    // STATE
+    // ═══════════════════════════════════════════════════════════
+    const playerId = sessionStorage.getItem('player_id');
+    const roomCode = sessionStorage.getItem('room_code');
+    const playerName = sessionStorage.getItem('player_name');
+
+    if (!playerId || !roomCode) { window.location.href = '/'; }
+
+    let myRole = null;
+    let myTeam = null;
+    let isAdmin = false;
+    let currentPhase = 'noche';
+    let alivePlayers = [];
+    let isSilenced = false;
+    let currentChannel = 'public';
+    let nightActionSubmitted = false;
+    let myVote = null;
+
+    // ═══════════════════════════════════════════════════════════
+    // WEBSOCKET
+    // ═══════════════════════════════════════════════════════════
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/ws/${roomCode}/${playerId}`);
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      console.log('[WS]', msg.type, msg);
+      handleMessage(msg);
+    };
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'get_state' }));
+      ws.send(JSON.stringify({ type: 'get_role' }));
+    };
+
+    function handleMessage(msg) {
+      switch (msg.type) {
+        case 'role_info':          onRoleInfo(msg); break;
+        case 'game_state':         onGameState(msg); break;
+        case 'game_started':       onMessages(msg.messages); break;
+        case 'day_started':        onDayStarted(msg); break;
+        case 'night_started':      onNightStarted(msg); break;
+        case 'voting_started':     onVotingStarted(msg); break;
+        case 'new_message':        onChatMessage(msg); break;
+        case 'vote_cast':          onVoteCast(msg); break;
+        case 'game_over':          onGameOver(msg); break;
+        case 'night_result':       onNightResult(msg); break;
+        case 'director_board':     onDirectorBoard(msg); break;
+        case 'carmesi_bluff_roles': onCarmesiBluff(msg); break;
+        case 'interrogation_started': onInterrogation(msg); break;
+        case 'guardian_result':    onGuardianResult(msg); break;
+        case 'action_registered':  addEvent('✅ Acción nocturna registrada.'); break;
+        case 'vote_reset':         onVoteReset(msg); break;
+        case 'error':              addEvent('⚠️ ' + (msg.error || msg.message), 'error'); break;
+        default: console.log('Unhandled:', msg.type);
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // MESSAGE HANDLERS
+    // ═══════════════════════════════════════════════════════════
+
+    function onRoleInfo(msg) {
+      myRole = msg.role_id;
+      myTeam = msg.team;
+      isAdmin = msg.is_admin;
+
+      document.getElementById('rc-name').textContent = msg.role_name;
+      document.getElementById('rc-desc').textContent = msg.description;
+      document.getElementById('rc-ability').textContent = '⚡ ' + msg.ability;
+
+      const teamBadge = document.getElementById('rc-team');
+      teamBadge.textContent = msg.team === 'malos' ? '💀 MALO' : '⚗️ BUENO';
+      teamBadge.className = 'role-team-badge ' + (msg.team === 'malos' ? 'team-evil' : 'team-good');
+
+      if (msg.ability_uses > 0) {
+        document.getElementById('rc-ability-uses').textContent = `Usos restantes: ${msg.ability_uses}`;
+      } else if (msg.ability_uses === -1) {
+        document.getElementById('rc-ability-uses').textContent = 'Ilimitado';
+      }
+
+      // Show evil teammates
+      if (msg.evil_teammates && msg.evil_teammates.length > 0) {
+        const div = document.getElementById('rc-teammates');
+        div.innerHTML = '<strong>🩸 Compañeros villanos:</strong><br>' +
+          msg.evil_teammates.map(t => `<span class="teammate">${t.name} (${t.role})</span>`).join('');
+        // Show villain chat tab
+        document.getElementById('villain-chat-tab').style.display = 'inline-block';
+      }
+
+      if (isAdmin) {
+        document.getElementById('admin-panel').style.display = 'block';
+      }
+
+      // Set game body class for theme
+      document.getElementById('game-body').classList.add(msg.team === 'malos' ? 'theme-evil' : 'theme-good');
+
+      updateDayAbilities();
+    }
+
+    function onGameState(msg) {
+      currentPhase = msg.phase;
+      alivePlayers = msg.alive_players || [];
+      updatePhaseUI();
+      updatePlayersList();
+
+      if (msg.messages) {
+        msg.messages.forEach(m => addChatMessage({ player_name: m.player_name, text: m.text, channel: m.channel }));
+      }
+    }
+
+    function onDayStarted(msg) {
+      currentPhase = 'dia';
+      nightActionSubmitted = false;
+      myVote = null;
+      alivePlayers = msg.alive_players || [];
+
+      updatePhaseUI();
+      updatePlayersList();
+      onMessages(msg.messages);
+      if (msg.night_log) msg.night_log.forEach(l => addEvent(l));
+
+      if (isAdmin) {
+        document.getElementById('btn-end-night').style.display = 'none';
+        document.getElementById('btn-start-voting').style.display = 'block';
+        document.getElementById('btn-finalize-vote').style.display = 'none';
+        document.getElementById('btn-repeat-vote').style.display = 'none';
+      }
+
+      document.getElementById('night-actions').style.display = 'none';
+      document.getElementById('voting-panel').style.display = 'none';
+    }
+
+    function onNightStarted(msg) {
+      currentPhase = 'noche';
+      nightActionSubmitted = false;
+      myVote = null;
+      alivePlayers = msg.alive_players || [];
+
+      updatePhaseUI();
+      updatePlayersList();
+      onMessages(msg.messages);
+      if (msg.extra_messages) msg.extra_messages.forEach(m => addEvent(m));
+
+      if (msg.vote_message) addEvent('⚖️ ' + msg.vote_message);
+
+      if (isAdmin) {
+        document.getElementById('btn-end-night').style.display = 'block';
+        document.getElementById('btn-start-voting').style.display = 'none';
+        document.getElementById('btn-finalize-vote').style.display = 'none';
+        document.getElementById('btn-repeat-vote').style.display = 'none';
+      }
+
+      document.getElementById('voting-panel').style.display = 'none';
+      showNightActions();
+    }
+
+    function onVotingStarted(msg) {
+      currentPhase = 'votacion';
+      alivePlayers = msg.alive_players || [];
+      updatePhaseUI();
+      updatePlayersList();
+      onMessages(msg.messages);
+
+      document.getElementById('voting-panel').style.display = 'block';
+      renderVoteOptions();
+
+      if (isAdmin) {
+        document.getElementById('btn-start-voting').style.display = 'none';
+        document.getElementById('btn-finalize-vote').style.display = 'block';
+      }
+    }
+
+    function onChatMessage(msg) {
+      if (msg.channel === 'villain') {
+        addChatMessage(msg, 'villain-messages');
+      } else {
+        addChatMessage(msg, 'chat-messages');
+      }
+    }
+
+    function onVoteCast(msg) {
+      addEvent(`🗳️ ${msg.voter} votó.`);
+      renderVoteSummary(msg.vote_summary);
+    }
+
+    function onVoteReset(msg) {
+      myVote = null;
+      document.getElementById('vote-summary').innerHTML = '';
+      document.querySelectorAll('.vote-option').forEach(b => b.classList.remove('voted'));
+      addEvent('🔁 ' + msg.message);
+
+      if (isAdmin) {
+        document.getElementById('btn-repeat-vote').style.display = 'none';
+        document.getElementById('btn-finalize-vote').style.display = 'block';
+      }
+    }
+
+    function onGameOver(msg) {
+      onMessages(msg.messages);
+      if (msg.night_log) msg.night_log.forEach(l => addEvent(l));
+      if (msg.extra_messages) msg.extra_messages.forEach(m => addEvent(m));
+      if (msg.vote_message) addEvent('⚖️ ' + msg.vote_message);
+
+      const overlay = document.getElementById('gameover-overlay');
+      const icon = document.getElementById('go-icon');
+      const title = document.getElementById('go-title');
+      const gmsg = document.getElementById('go-message');
+
+      if (msg.winner === 'buenos') {
+        icon.textContent = '🏆';
+        title.textContent = '¡LOS BUENOS GANAN!';
+        gmsg.textContent = 'El Carmesí ha sido detenido. El laboratorio cierra sus puertas.';
+        overlay.classList.add('good-win');
+      } else {
+        icon.textContent = '💀';
+        title.textContent = '¡LOS MALOS GANAN!';
+        gmsg.textContent = 'El Carmesí controla el laboratorio. OSK cae en la oscuridad.';
+        overlay.classList.add('evil-win');
+      }
+      overlay.style.display = 'flex';
+    }
+
+    function onNightResult(msg) {
+      addEvent(`🔮 ${msg.message}`, 'private');
+    }
+
+    function onDirectorBoard(msg) {
+      const rows = msg.board.map(p =>
+        `<tr><td>${p.name}</td><td>${p.role}</td><td>${p.status}</td></tr>`
+      ).join('');
+      const table = `<table class="director-table"><tr><th>Jugador</th><th>Rol</th><th>Estado</th></tr>${rows}</table>`;
+      addEvent('📋 CUADRO DEL DIRECTOR:');
+      document.getElementById('event-log').insertAdjacentHTML('beforeend', table);
+    }
+
+    function onCarmesiBluff(msg) {
+      addEvent(`🎭 ${msg.message} ${msg.roles.join(', ')}`, 'private');
+    }
+
+    function onInterrogation(msg) {
+      addEvent('🚨 ' + msg.message);
+    }
+
+    function onGuardianResult(msg) {
+      addEvent('📚 ' + msg.message, 'private');
+    }
+
+    function onMessages(messages) {
+      if (!messages) return;
+      messages.forEach(m => addEvent(m));
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // UI HELPERS
+    // ═══════════════════════════════════════════════════════════
+
+    function updatePhaseUI() {
+      const phaseBadge = document.getElementById('phase-badge');
+      const phaseTitle = document.getElementById('phase-title');
+      const phaseDesc = document.getElementById('phase-desc');
+
+      const phaseConfig = {
+        'noche': {label: '🌑 Noche', title: 'Fase Nocturna', desc: 'El laboratorio duerme. Actúan las sombras.', cls: 'phase-night'},
+        'dia': {label: '☀️ Día', title: 'Fase Diurna', desc: 'Debatan y descubran al Carmesí.', cls: 'phase-day'},
+        'votacion': {label: '🗳️ Votación', title: 'Votación', desc: 'Elijan quién debe ser eliminado.', cls: 'phase-voting'},
+        'fin': {label: '🔚 Fin', title: 'Partida terminada', desc: '', cls: 'phase-over'},
+      };
+
+      const cfg = phaseConfig[currentPhase] || phaseConfig['noche'];
+      phaseBadge.textContent = cfg.label;
+      phaseBadge.className = 'phase-badge ' + cfg.cls;
+      phaseTitle.textContent = cfg.title;
+      phaseDesc.textContent = cfg.desc;
+
+      // Show/hide night action panel
+      const nightPanel = document.getElementById('night-actions');
+      if (currentPhase === 'noche' && myRole && !nightActionSubmitted) {
+        showNightActions();
+      } else if (currentPhase !== 'noche') {
+        nightPanel.style.display = 'none';
+      }
+
+      // Chat input silenced
+      if (isSilenced) {
+        document.getElementById('silenced-notice').classList.remove('hidden');
+        document.getElementById('chat-input-row').style.display = 'none';
+      }
+    }
+
+    function updatePlayersList() {
+      const list = document.getElementById('players-list');
+      document.getElementById('alive-count').textContent = `(${alivePlayers.length})`;
+      document.getElementById('player-count-badge').textContent = `👤 ${alivePlayers.length} vivos`;
+
+      list.innerHTML = alivePlayers.map(p => {
+        const isMe = p.id === playerId;
+        const silenced = !p.can_speak ? '🔇' : '';
+        const statusClass = p.status === 'zombie' ? 'zombie' : '';
+        return `<li class="game-player-item ${isMe ? 'me' : ''} ${statusClass}" data-id="${p.id}">
+          <span class="player-status-dot ${p.status}"></span>
+          ${p.name} ${silenced}
+          ${isMe ? '<span class="you-tag">TÚ</span>' : ''}
+          ${p.status === 'zombie' ? '<span class="zombie-tag">🧟</span>' : ''}
+        </li>`;
+      }).join('');
+    }
+
+    function showNightActions() {
+      const rolesThatActAtNight = ['carmesi', 'neutralizador', 'secuestrador', 'director',
+                                    'medium', 'telepata', 'fotografo', 'contador', 'periodista', 'informante', 'superosk'];
+      if (!myRole || !rolesThatActAtNight.includes(myRole) || nightActionSubmitted) return;
+
+      const panel = document.getElementById('night-actions');
+      const ui = document.getElementById('night-action-ui');
+      panel.style.display = 'block';
+
+      // Build player options
+      const playerOptions = alivePlayers
+        .filter(p => p.id !== playerId)
+        .map(p => `<option value="${p.id}">${p.name}</option>`)
+        .join('');
+
+      let html = '';
+
+      if (['carmesi', 'neutralizador', 'secuestrador', 'medium', 'superosk'].includes(myRole)) {
+        html = `
+          <label>Selecciona objetivo:</label>
+          <select id="night-target" class="night-select">
+            <option value="">-- Elige jugador --</option>
+            ${playerOptions}
+          </select>
+          <button class="btn-action" id="btn-submit-night">Confirmar acción</button>
+        `;
+      } else if (myRole === 'director') {
+        html = `<p>Consultarás el cuadro completo del moderador.</p>
+          <button class="btn-action" id="btn-submit-night">Ver cuadro</button>`;
+      } else if (['telepata', 'fotografo'].includes(myRole)) {
+        html = `
+          <label>Jugador A:</label>
+          <select id="night-target-a" class="night-select">
+            <option value="">-- Elige --</option>${playerOptions}
+          </select>
+          <label>Jugador B:</label>
+          <select id="night-target-b" class="night-select">
+            <option value="">-- Elige --</option>${playerOptions}
+          </select>
+          <button class="btn-action" id="btn-submit-night">Investigar par</button>
+        `;
+      } else if (['contador', 'periodista', 'informante'].includes(myRole)) {
+        html = `<p>Tu habilidad se activará automáticamente esta noche.</p>
+          <button class="btn-action" id="btn-submit-night">Activar habilidad</button>`;
+      }
+
+      if (myRole === 'carmesi') {
+        html += `
+          <label>Segunda víctima (si el Juez fue eliminado):</label>
+          <select id="night-extra-target" class="night-select">
+            <option value="">-- Ninguna --</option>${playerOptions}
+          </select>`;
+      }
+
+      ui.innerHTML = html;
+
+      document.getElementById('btn-submit-night')?.addEventListener('click', submitNightAction);
+    }
+
+    function submitNightAction() {
+      let action = {};
+
+      if (['carmesi', 'neutralizador', 'secuestrador', 'medium', 'superosk'].includes(myRole)) {
+        const target = document.getElementById('night-target')?.value;
+        if (!target) { alert('Selecciona un objetivo.'); return; }
+        action = { target };
+        if (myRole === 'carmesi') {
+          const extra = document.getElementById('night-extra-target')?.value;
+          if (extra) action.extra_target = extra;
+        }
+      } else if (['telepata', 'fotografo'].includes(myRole)) {
+        const a = document.getElementById('night-target-a')?.value;
+        const b = document.getElementById('night-target-b')?.value;
+        if (!a || !b || a === b) { alert('Selecciona dos jugadores distintos.'); return; }
+        action = { target_a: a, target_b: b };
+      } else {
+        action = {};
+      }
+
+      ws.send(JSON.stringify({ type: 'night_action', action }));
+      nightActionSubmitted = true;
+      document.getElementById('night-actions').style.display = 'none';
+      addEvent('✅ Acción nocturna registrada. Esperando resolución...');
+    }
+
+    function renderVoteOptions() {
+      const container = document.getElementById('vote-options');
+      container.innerHTML = alivePlayers
+        .filter(p => p.id !== playerId)
+        .map(p => `
+          <button class="vote-option ${myVote === p.id ? 'voted' : ''}" data-id="${p.id}">
+            ${p.name}
+            ${p.status === 'zombie' ? ' 🧟' : ''}
+          </button>
+        `).join('');
+
+      container.querySelectorAll('.vote-option').forEach(btn => {
+        btn.addEventListener('click', () => {
+          myVote = btn.dataset.id;
+          ws.send(JSON.stringify({ type: 'cast_vote', target_id: myVote }));
+          container.querySelectorAll('.vote-option').forEach(b => b.classList.remove('voted'));
+          btn.classList.add('voted');
+        });
+      });
+    }
+
+    function renderVoteSummary(summary) {
+      if (!summary) return;
+      const div = document.getElementById('vote-summary');
+      div.innerHTML = summary.map(s =>
+        `<div class="vote-row">
+          <span class="vote-target">${s.target_name}</span>
+          <span class="vote-count">${s.votes} voto${s.votes !== 1 ? 's' : ''}</span>
+        </div>`
+      ).join('');
+    }
+
+    function updateDayAbilities() {
+      const panel = document.getElementById('day-abilities');
+      const ui = document.getElementById('day-ability-ui');
+
+      if (!myRole) return;
+
+      let html = '';
+
+      if (myRole === 'guardian') {
+        const roleOptions = [
+          'carmesi','neutralizador','secuestrador','director','sombra',
+          'periodista','fotografo','contador','fanatico','policia',
+          'viuda','juez','informante','guardian','fantasma','medium','telepata','superosk'
+        ].map(id => `<option value="${id}">${id}</option>`).join('');
+        html = `<label>¿Está este rol en juego?</label>
+          <select id="guardian-role-query" class="night-select"><option value="">-- Elige --</option>${roleOptions}</select>
+          <button class="btn-action" id="btn-guardian">Consultar</button>`;
+      }
+
+      if (myRole === 'policia') {
+        html += `<button class="btn-action" id="btn-police">🚨 Iniciar Interrogatorio</button>`;
+      }
+
+      if (html) {
+        panel.style.display = 'block';
+        ui.innerHTML = html;
+
+        document.getElementById('btn-guardian')?.addEventListener('click', () => {
+          const rid = document.getElementById('guardian-role-query').value;
+          if (!rid) return;
+          ws.send(JSON.stringify({ type: 'guardian_query', role_id: rid }));
+        });
+
+        document.getElementById('btn-police')?.addEventListener('click', () => {
+          ws.send(JSON.stringify({ type: 'police_interrogation' }));
+          document.getElementById('btn-police').disabled = true;
+        });
+      }
+    }
+
+    function addEvent(text, cls = '') {
+      const log = document.getElementById('event-log');
+      const div = document.createElement('div');
+      div.className = 'event-entry ' + cls;
+      div.textContent = text;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function addChatMessage(msg, containerId = 'chat-messages') {
+      const container = document.getElementById(containerId);
+      const div = document.createElement('div');
+      div.className = 'chat-msg' + (msg.player_id === playerId ? ' mine' : '');
+      div.innerHTML = `<span class="chat-author">${msg.player_name || msg.player_name}</span><span class="chat-text">${escapeHtml(msg.text)}</span>`;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function escapeHtml(text) {
+      const d = document.createElement('div');
+      d.appendChild(document.createTextNode(text));
+      return d.innerHTML;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // CHAT
+    // ═══════════════════════════════════════════════════════════
+    document.querySelectorAll('.chat-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        currentChannel = tab.dataset.channel;
+        document.querySelectorAll('.chat-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById('chat-messages').classList.toggle('hidden', currentChannel !== 'public');
+        document.getElementById('villain-messages').classList.toggle('hidden', currentChannel !== 'villain');
+      });
+    });
+
+    document.getElementById('btn-send').addEventListener('click', sendChat);
+    document.getElementById('chat-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') sendChat();
+    });
+
+    function sendChat() {
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      ws.send(JSON.stringify({ type: 'chat_message', text, channel: currentChannel }));
+      input.value = '';
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ADMIN CONTROLS
+    // ═══════════════════════════════════════════════════════════
+    document.getElementById('btn-end-night')?.addEventListener('click', () => {
+      ws.send(JSON.stringify({ type: 'end_night' }));
+    });
+
+    document.getElementById('btn-start-voting')?.addEventListener('click', () => {
+      ws.send(JSON.stringify({ type: 'start_voting' }));
+    });
+
+    document.getElementById('btn-finalize-vote')?.addEventListener('click', () => {
+      if (confirm('¿Cerrar la votación y aplicar resultados?')) {
+        ws.send(JSON.stringify({ type: 'finalize_vote' }));
+      }
+    });
+
+    document.getElementById('btn-repeat-vote')?.addEventListener('click', () => {
+      ws.send(JSON.stringify({ type: 'repeat_vote' }));
+    });
+  </script>
+</body>
+</html>
